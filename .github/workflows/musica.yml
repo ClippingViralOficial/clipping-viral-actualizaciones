@@ -1,11 +1,11 @@
 # Biblioteca de música y efectos CC0 de Clipping Editor.
-# Cada día busca canciones y efectos nuevos (CC0 / dominio público) y los sube al release "musica-v1".
+# Cada 6 horas mientras se llena (el script se salta las pasadas cuando ya está llena, salvo el lunes) busca canciones y efectos nuevos (CC0 / dominio público) y los sube al release "musica-v1".
 # También corre al cambiar este archivo o el script, y a mano desde la pestaña Actions.
 name: Música de Clipping Editor
 
 on:
   schedule:
-    - cron: '41 16 * * *'
+    - cron: '17 */6 * * *'
   push:
     branches: [main]
     paths:
@@ -16,7 +16,7 @@ on:
       nuevas:
         description: 'Canciones nuevas por categoría'
         required: false
-        default: '10'
+        default: '30'
       quitar:
         description: 'Ids a quitar, separados por comas (ej. ov-1234abcd). Vacío = no quita nada'
         required: false
@@ -49,7 +49,7 @@ jobs:
       - name: Buscar y subir música nueva
         env:
           GH_TOKEN: ${{ github.token }}
-          NUEVAS: ${{ github.event.inputs.nuevas || '10' }}
+          NUEVAS: ${{ github.event.inputs.nuevas || '30' }}
           QUITAR: ${{ github.event.inputs.quitar || '' }}
           OPENVERSE_CLIENT_ID: ${{ secrets.OPENVERSE_CLIENT_ID }}
           OPENVERSE_CLIENT_SECRET: ${{ secrets.OPENVERSE_CLIENT_SECRET }}

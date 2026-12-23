@@ -14,7 +14,7 @@ import { join } from 'node:path'
 
 const REPO = process.env.GITHUB_REPOSITORY || 'ClippingViralOficial/clipping-viral-actualizaciones'
 const RELEASE = 'musica-v1'
-const NUEVAS = Math.max(1, Math.min(30, Number(process.env.NUEVAS) || 10))
+let NUEVAS = Math.max(1, Math.min(30, Number(process.env.NUEVAS) || 30))
 const QUITAR = String(process.env.QUITAR || '').split(',').map((s) => s.trim()).filter(Boolean)
 const WORK = join(process.cwd(), 'trabajo-musica')
 /** Tope por categoría: al pasarlo salen las más viejas. */
@@ -139,6 +139,16 @@ async function main() {
     }
     lista = lista.filter((x) => !QUITAR.includes(x.id))
   }
+  // Mientras se llena (corre cada 6 h) busca hasta 30 por categoría. Ya llena, solo actúa los lunes
+  // (hora de México) y cambia 10 viejas por 10 nuevas en cada categoría. A mano (Actions) corre siempre.
+  const llena = CATEGORIAS.every((cat) => lista.filter((x) => x.c === cat.id).length >= TOPE)
+  const lunes = new Date(Date.now() - 6 * 3_600_000).getUTCDay() === 1
+  if (llena && process.env.GITHUB_EVENT_NAME === 'schedule') {
+    if (!lunes) return console.log('Biblioteca llena: solo se renueva los lunes. Nada que hacer hoy.')
+    if (Number(new Date(Date.now() - 6 * 3_600_000).getUTCHours()) >= 6) return console.log('Biblioteca llena: la renovación del lunes ya se hizo en la primera pasada.')
+    NUEVAS = 10
+  }
+  console.log(llena ? `Biblioteca llena: se cambian ${NUEVAS} viejas por nuevas por categoría.` : `Llenando la biblioteca: hasta ${NUEVAS} nuevas por categoría.`)
   const nuevos = []
   const semana = Math.floor(Date.now() / (7 * 86_400_000))
   // Cada día empieza por otra categoría, para que todas se llenen aunque haya límite.

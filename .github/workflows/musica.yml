@@ -51,5 +51,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           NUEVAS: ${{ github.event.inputs.nuevas || '10' }}
           QUITAR: ${{ github.event.inputs.quitar || '' }}
+          OPENVERSE_CLIENT_ID: ${{ secrets.OPENVERSE_CLIENT_ID }}
+          OPENVERSE_CLIENT_SECRET: ${{ secrets.OPENVERSE_CLIENT_SECRET }}
           DIAGNOSTICO: ${{ github.event.inputs.diagnostico || '0' }}
         run: node scripts/actualizar-musica.mjs

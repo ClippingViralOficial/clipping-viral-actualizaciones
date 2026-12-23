@@ -40,12 +40,35 @@ const LIMITE = Date.now() + 22 * 60_000
 let limiteOpenverse = false
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
+/** Con la clave gratis (secretos OPENVERSE_CLIENT_ID/SECRET) el límite diario es mucho mayor. Sin clave, modo anónimo. */
+let tokenOpenverse = null
+async function prepararClave() {
+  const id = process.env.OPENVERSE_CLIENT_ID
+  const secreto = process.env.OPENVERSE_CLIENT_SECRET
+  if (!id || !secreto) return console.log('Openverse: sin clave, modo anónimo (límite bajo).')
+  try {
+    const res = await fetch('https://api.openverse.org/v1/auth_tokens/token/', {
+      method: 'POST',
+      signal: AbortSignal.timeout(30_000),
+      headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': 'FullCircleClipping-Biblioteca/1.0' },
+      body: new URLSearchParams({ grant_type: 'client_credentials', client_id: id, client_secret: secreto }),
+    })
+    if (!res.ok) return console.log(`Openverse: la clave no funcionó (HTTP ${res.status}); ¿falta confirmar el correo? Sigo en modo anónimo.`)
+    tokenOpenverse = (await res.json()).access_token || null
+    console.log(tokenOpenverse ? 'Openverse: usando la clave (límite alto).' : 'Openverse: respuesta sin token, modo anónimo.')
+  } catch (error) {
+    console.log('Openverse: no se pudo usar la clave (' + error.message + '), modo anónimo.')
+  }
+}
+
 async function openverse(q, efecto, page) {
   const url = new URL('https://api.openverse.org/v1/audio/')
   // Ojo: el filtro «category» de Openverse deja la búsqueda en 0; se filtra por duración aquí.
   url.search = new URLSearchParams({ q: efecto ? q : `${q} music`, license: 'cc0,pdm', page_size: '20', page: String(page), mature: 'false' }).toString()
   for (let intento = 0; intento < 4; intento++) {
-    const res = await fetch(url, { signal: AbortSignal.timeout(30_000), headers: { 'user-agent': 'FullCircleClipping-Biblioteca/1.0 (+https://fullcircleclipping.com)' } })
+    const headers = { 'user-agent': 'FullCircleClipping-Biblioteca/1.0 (+https://fullcircleclipping.com)' }
+    if (tokenOpenverse) headers.authorization = `Bearer ${tokenOpenverse}`
+    const res = await fetch(url, { signal: AbortSignal.timeout(30_000), headers })
     if (res.status === 429) {
       // Límite de Openverse sin cuenta: se para la búsqueda y se publica lo juntado (mañana sigue).
       limiteOpenverse = true
@@ -104,6 +127,7 @@ async function diagnostico() {
 
 async function main() {
   if (process.env.DIAGNOSTICO === '1') return diagnostico()
+  await prepararClave()
   const limpio = (t) => String(t || 'Sin título').replace(/\.(wav|mp3|flac|ogg|oga|aiff?|m4a)$/i, '').replace(/[_]+/g, ' ').trim().slice(0, 80) || 'Sin título'
   let lista = bajarLista().map((x) => ({ ...x, t: limpio(x.t) }))
   const vistos = new Set(lista.map((x) => x.id))

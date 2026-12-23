@@ -16,6 +16,10 @@ on:
         description: 'Temas a buscar, separados por comas (vacío = los de siempre)'
         required: false
         default: ''
+      revisar:
+        description: 'Escribe 1 para volver a medir los cortes de Pixabay y quitar los lados vacíos'
+        required: false
+        default: ''
       quitar:
         description: 'Videos a quitar, separados por comas (ej. px-15922). Vacío = no quita nada'
         required: false
@@ -48,4 +52,5 @@ jobs:
           NUEVOS: ${{ github.event.inputs.nuevos || '8' }}
           TEMAS: ${{ github.event.inputs.temas || '' }}
           QUITAR: ${{ github.event.inputs.quitar || '' }}
+          REVISAR: ${{ github.event.inputs.revisar || '' }}
         run: node scripts/actualizar-fondos.mjs

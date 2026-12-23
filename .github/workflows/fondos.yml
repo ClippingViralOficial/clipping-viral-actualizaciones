@@ -16,6 +16,10 @@ on:
         description: 'Temas a buscar, separados por comas (vacío = los de siempre)'
         required: false
         default: ''
+      quitar:
+        description: 'Videos a quitar, separados por comas (ej. px-15922). Vacío = no quita nada'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -43,4 +47,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           NUEVOS: ${{ github.event.inputs.nuevos || '8' }}
           TEMAS: ${{ github.event.inputs.temas || '' }}
+          QUITAR: ${{ github.event.inputs.quitar || '' }}
         run: node scripts/actualizar-fondos.mjs

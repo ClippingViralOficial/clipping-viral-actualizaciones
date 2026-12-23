@@ -36,7 +36,8 @@ if (!KEY) {
   process.exit(1)
 }
 
-const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { stdio: ['ignore', 'pipe', 'inherit'], ...opts }).toString()
+// Con la salida a la vista (stdio inherit) execFileSync devuelve null: se trata como texto vacío.
+const run = (cmd, args, opts = {}) => String(execFileSync(cmd, args, { stdio: ['ignore', 'pipe', 'inherit'], ...opts }) ?? '')
 
 async function pixabay(q, page) {
   const url = new URL('https://pixabay.com/api/videos/')
@@ -99,7 +100,9 @@ async function main() {
 
   // Se empieza por un tema distinto cada semana y se van tomando videos variados de cada uno.
   const semana = Math.floor(Date.now() / (7 * 86_400_000))
-  const temas = BUSQUEDAS.map((_, i) => BUSQUEDAS[(i + semana * 3) % BUSQUEDAS.length])
+  // Primero los de conciertos y luces (el estilo de Clipping Music), después el resto, cada semana en otro orden.
+  const girar = (lista) => lista.map((_, i) => lista[(i + semana * 3) % lista.length])
+  const temas = [...girar(BUSQUEDAS.slice(0, 12)), ...girar(BUSQUEDAS.slice(12))]
   const elegidos = []
   for (const tema of temas) {
     if (elegidos.length >= faltan) break

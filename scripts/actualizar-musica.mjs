@@ -1,0 +1,152 @@
+/**
+ * Biblioteca de música y efectos sin derechos de autor para Clipping Editor (corre en GitHub Actions).
+ *
+ * Solo usa audio con licencia CC0 o dominio público (no pide dar crédito y se puede usar en TikTok
+ * y con fines comerciales). Lo busca en Openverse (el buscador abierto de contenido libre), lo pasa
+ * a MP3, lo normaliza de volumen y lo sube al release "musica-v1" con su lista musica.json.
+ * El programa ve las canciones nuevas solo.
+ *
+ * Variables: GH_TOKEN (lo pone GitHub), NUEVAS (por categoría y por vez), QUITAR (ids a sacar).
+ */
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+const REPO = process.env.GITHUB_REPOSITORY || 'ClippingViralOficial/clipping-viral-actualizaciones'
+const RELEASE = 'musica-v1'
+const NUEVAS = Math.max(1, Math.min(30, Number(process.env.NUEVAS) || 10))
+const QUITAR = String(process.env.QUITAR || '').split(',').map((s) => s.trim()).filter(Boolean)
+const WORK = join(process.cwd(), 'trabajo-musica')
+/** Tope por categoría: al pasarlo salen las más viejas. */
+const TOPE = 60
+const LICENCIAS = new Set(['cc0', 'pdm'])
+
+/** Categorías del editor. `efecto`: sonidos cortos; el resto, música (de 20 s a 5 min). */
+const CATEGORIAS = [
+  { id: 'tendencia', nombre: 'Tendencia', q: ['hip hop beat', 'trap', 'electronic dance', 'upbeat pop', 'edm'] },
+  { id: 'latina', nombre: 'Latina', q: ['reggaeton', 'latin', 'dembow', 'salsa', 'bachata'] },
+  { id: 'regional', nombre: 'Regional mexicana', q: ['mariachi', 'cumbia', 'mexican', 'ranchera', 'spanish guitar'] },
+  { id: 'phonk', nombre: 'Phonk', q: ['phonk', 'drift', 'bass heavy', 'cowbell'] },
+  { id: 'motivacion', nombre: 'Motivación', q: ['epic', 'inspirational', 'cinematic', 'uplifting', 'orchestral'] },
+  { id: 'suspenso', nombre: 'Suspenso', q: ['suspense', 'tension', 'dark ambient', 'horror', 'mystery'] },
+  { id: 'comedia', nombre: 'Comedia', q: ['funny', 'comedy', 'quirky', 'cartoon', 'silly'] },
+  { id: 'chill', nombre: 'Chill', q: ['lofi', 'chill', 'relax', 'ambient piano', 'acoustic'] },
+  { id: 'efectos', nombre: 'Efectos de sonido', efecto: true, q: ['whoosh', 'swoosh', 'pop', 'laugh', 'notification', 'boom', 'applause', 'camera shutter', 'cash register', 'drum roll', 'ding', 'record scratch', 'glitch', 'heartbeat', 'punch', 'riser'] },
+]
+
+const run = (cmd, args, opts = {}) => String(execFileSync(cmd, args, { stdio: ['ignore', 'pipe', 'inherit'], ...opts }) ?? '')
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+async function openverse(q, efecto, page) {
+  const url = new URL('https://api.openverse.org/v1/audio/')
+  url.search = new URLSearchParams({ q, license: 'cc0,pdm', category: efecto ? 'sound_effect' : 'music', page_size: '20', page: String(page), mature: 'false' }).toString()
+  for (let intento = 0; intento < 4; intento++) {
+    const res = await fetch(url, { headers: { 'user-agent': 'FullCircleClipping-Biblioteca/1.0 (+https://fullcircleclipping.com)' } })
+    if (res.status === 429) {
+      await sleep(30_000)
+      continue
+    }
+    if (!res.ok) throw new Error(`Openverse respondió ${res.status} al buscar «${q}»`)
+    return (await res.json()).results ?? []
+  }
+  return []
+}
+
+function bajarLista() {
+  mkdirSync(WORK, { recursive: true })
+  try {
+    run('gh', ['release', 'view', RELEASE, '--repo', REPO])
+  } catch {
+    run('gh', ['release', 'create', RELEASE, '--repo', REPO, '--title', 'Biblioteca de música (CC0)', '--notes', 'Música y efectos de sonido CC0 / dominio público para Clipping Editor. Se actualiza sola.'])
+  }
+  try {
+    run('gh', ['release', 'download', RELEASE, '--repo', REPO, '--pattern', 'musica.json', '--dir', WORK, '--clobber'])
+    return JSON.parse(readFileSync(join(WORK, 'musica.json'), 'utf8'))
+  } catch {
+    return []
+  }
+}
+
+async function main() {
+  let lista = bajarLista()
+  const vistos = new Set(lista.map((x) => x.id))
+  if (QUITAR.length) {
+    for (const id of QUITAR) {
+      const item = lista.find((x) => x.id === id)
+      if (!item) continue
+      try { run('gh', ['release', 'delete-asset', RELEASE, item.f, '--repo', REPO, '--yes']) } catch {}
+    }
+    lista = lista.filter((x) => !QUITAR.includes(x.id))
+  }
+  const nuevos = []
+  const semana = Math.floor(Date.now() / (7 * 86_400_000))
+  for (const cat of CATEGORIAS) {
+    let agregadas = 0
+    const temas = [...cat.q.slice(semana % cat.q.length), ...cat.q.slice(0, semana % cat.q.length)]
+    for (const tema of temas) {
+      if (agregadas >= NUEVAS) break
+      for (let page = 1; page <= 2 && agregadas < NUEVAS; page++) {
+        let resultados = []
+        try {
+          resultados = await openverse(tema, cat.efecto, page)
+        } catch (error) {
+          console.log(String(error.message))
+          break
+        }
+        for (const r of resultados) {
+          if (agregadas >= NUEVAS) break
+          const id = `ov-${String(r.id).replace(/[^\w]/g, '').slice(0, 12)}`
+          if (vistos.has(id)) continue
+          if (!LICENCIAS.has(String(r.license).toLowerCase())) continue
+          const segundos = (Number(r.duration) || 0) / 1000
+          if (cat.efecto ? !(segundos > 0.2 && segundos <= 12) : !(segundos >= 20 && segundos <= 300)) continue
+          if (!r.url) continue
+          const crudo = join(WORK, `${id}.orig`)
+          const archivo = `${id}.mp3`
+          const destino = join(WORK, archivo)
+          try {
+            const res = await fetch(r.url, { redirect: 'follow', headers: { 'user-agent': 'FullCircleClipping-Biblioteca/1.0' } })
+            if (!res.ok) continue
+            const datos = Buffer.from(await res.arrayBuffer())
+            if (datos.length < 2000) continue
+            writeFileSync(crudo, datos)
+            // MP3 128 kb/s, volumen parejo; la música se corta a 3 min y los efectos a 10 s.
+            run('ffmpeg', ['-v', 'error', '-y', '-i', crudo, '-vn', '-t', cat.efecto ? '10' : '180', '-af', 'loudnorm=I=-14:TP=-1.5:LRA=11', '-ar', '44100', '-ac', '2', '-b:a', '128k', destino])
+            if (!existsSync(destino) || statSync(destino).size < 2000) continue
+            const dur = Number(run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', destino]).trim()) || segundos
+            vistos.add(id)
+            agregadas++
+            nuevos.push(destino)
+            lista.push({
+              id, f: archivo, c: cat.id, t: String(r.title || 'Sin título').slice(0, 80), a: String(r.creator || '').slice(0, 60),
+              d: Math.round(dur * 10) / 10, l: String(r.license).toUpperCase(), s: r.foreign_landing_url || '', at: Date.now(),
+            })
+            console.log(`+ ${cat.id}: ${r.title} (${Math.round(dur)} s, ${r.license})`)
+          } catch (error) {
+            console.log(`No se pudo usar «${r.title}»: ${error.message}`)
+          }
+        }
+        await sleep(1500)
+      }
+    }
+    console.log(`${cat.nombre}: ${agregadas} nuevas`)
+  }
+  // Tope por categoría: salen las más viejas.
+  for (const cat of CATEGORIAS) {
+    const deCat = lista.filter((x) => x.c === cat.id).sort((a, b) => b.at - a.at)
+    for (const viejo of deCat.slice(TOPE)) {
+      try { run('gh', ['release', 'delete-asset', RELEASE, viejo.f, '--repo', REPO, '--yes']) } catch {}
+      lista = lista.filter((x) => x.id !== viejo.id)
+    }
+  }
+  for (let i = 0; i < nuevos.length; i += 20) {
+    run('gh', ['release', 'upload', RELEASE, ...nuevos.slice(i, i + 20), '--repo', REPO, '--clobber'])
+  }
+  const categorias = CATEGORIAS.map(({ id, nombre, efecto }) => ({ id, nombre, efecto: Boolean(efecto) }))
+  writeFileSync(join(WORK, 'musica.json'), JSON.stringify(lista))
+  writeFileSync(join(WORK, 'categorias.json'), JSON.stringify(categorias))
+  run('gh', ['release', 'upload', RELEASE, join(WORK, 'musica.json'), join(WORK, 'categorias.json'), '--repo', REPO, '--clobber'])
+  console.log(`Listo: ${nuevos.length} nuevas, ${lista.length} en total.`)
+}
+
+await main()

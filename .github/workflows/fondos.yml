@@ -11,7 +11,7 @@ on:
       nuevos:
         description: 'Videos nuevos a agregar (cada uno da 3 fondos)'
         required: false
-        default: '8'
+        default: '12'
       temas:
         description: 'Temas a buscar, separados por comas (vacío = los de siempre)'
         required: false
@@ -49,7 +49,7 @@ jobs:
         env:
           PIXABAY_KEY: ${{ secrets.PIXABAY_KEY }}
           GH_TOKEN: ${{ github.token }}
-          NUEVOS: ${{ github.event.inputs.nuevos || '8' }}
+          NUEVOS: ${{ github.event.inputs.nuevos || '12' }}
           TEMAS: ${{ github.event.inputs.temas || '' }}
           QUITAR: ${{ github.event.inputs.quitar || '' }}
           REVISAR: ${{ github.event.inputs.revisar || '' }}

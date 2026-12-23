@@ -71,23 +71,30 @@ function bajarLista() {
 
 /** Diagnóstico: muestra qué responde Openverse y si se pueden bajar los archivos, sin subir nada. */
 async function diagnostico() {
-  for (const [q, efecto] of [['hip hop beat', false], ['cumbia', false], ['whoosh', true]]) {
+  const variantes = [
+    { q: 'cumbia' },
+    { q: 'cumbia', license: 'cc0' },
+    { q: 'cumbia', license: 'cc0,pdm' },
+    { q: 'music', category: 'music' },
+    { q: 'whoosh', license_type: 'commercial' },
+    { q: 'whoosh', license: 'cc0', category: 'sound_effect' },
+    { q: 'hip hop', license: 'cc0', source: 'jamendo' },
+    { q: 'beat', license: 'cc0', source: 'freesound' },
+    { q: 'music', license: 'cc0', source: 'wikimedia_audio' },
+  ]
+  for (const v of variantes) {
     const url = new URL('https://api.openverse.org/v1/audio/')
-    url.search = new URLSearchParams({ q, license: 'cc0,pdm', category: efecto ? 'sound_effect' : 'music', page_size: '20' }).toString()
+    url.search = new URLSearchParams({ page_size: '20', ...v }).toString()
     const res = await fetch(url, { signal: AbortSignal.timeout(30_000), headers: { 'user-agent': 'FullCircleClipping-Biblioteca/1.0 (+https://fullcircleclipping.com)' } })
     const texto = await res.text()
-    console.log(`[diag] «${q}» → HTTP ${res.status}, ${texto.length} bytes`)
-    if (!res.ok) { console.log(texto.slice(0, 400)); continue }
-    const lista = JSON.parse(texto).results ?? []
-    console.log(`[diag] resultados: ${lista.length}, total: ${JSON.parse(texto).result_count}`)
-    for (const r of lista.slice(0, 4)) {
-      let estado = 'sin url'
-      if (r.url) {
-        try { const d = await fetch(r.url, { redirect: 'follow', signal: AbortSignal.timeout(30_000) }); estado = `HTTP ${d.status} ${d.headers.get('content-type')} ${(await d.arrayBuffer()).byteLength} bytes` } catch (e) { estado = 'error ' + e.message }
-      }
-      console.log(`[diag]  - ${r.title} | lic ${r.license} | dur ${r.duration} | fuente ${r.source} | ${r.url ? new URL(r.url).host : ''} | ${estado}`)
-    }
-    await sleep(2000)
+    let n = '?', ej = ''
+    try { const j = JSON.parse(texto); n = `${(j.results ?? []).length}/${j.result_count}`; ej = (j.results ?? []).slice(0, 3).map((r) => `${r.license}:${r.source}:${Math.round((r.duration || 0) / 1000)}s:${r.url ? new URL(r.url).host : '-'}`).join(' ; ') } catch {}
+    console.log(`[diag] ${JSON.stringify(v)} → ${res.status} ${n} ${ej} ${res.ok ? '' : texto.slice(0, 200)}`)
+    await sleep(2500)
+  }
+  const r0 = await fetch('https://api.openverse.org/v1/audio/?q=piano&license=cc0&page_size=5', { headers: { 'user-agent': 'FullCircleClipping-Biblioteca/1.0' } }).then((r) => r.json()).catch(() => ({}))
+  for (const r of (r0.results ?? []).slice(0, 3)) {
+    try { const d = await fetch(r.url, { redirect: 'follow', signal: AbortSignal.timeout(30_000) }); console.log(`[diag] bajar ${r.source} → ${d.status} ${(await d.arrayBuffer()).byteLength} bytes`) } catch (e) { console.log('[diag] bajar error ' + e.message) }
   }
 }
 

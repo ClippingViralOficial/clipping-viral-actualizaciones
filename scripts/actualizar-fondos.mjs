@@ -96,6 +96,41 @@ function brillo(file) {
   return sum / raw.length
 }
 
+/**
+ * Cuánto "pasa" en un video vertical: movimiento entre cuadros + detalle de la imagen.
+ * Un lado vacío (cielo, pared, barandal) da poco; donde está la persona bailando da mucho.
+ */
+function accion(file) {
+  const W = 24
+  const H = 42
+  const raw = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-t', '30', '-vf', `fps=4,scale=${W}:${H},format=gray`, '-f', 'rawvideo', '-'], { stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 })
+  const size = W * H
+  const frames = Math.floor(raw.length / size)
+  if (frames < 2) return 0
+  let movimiento = 0
+  let detalle = 0
+  for (let f = 0; f < frames; f++) {
+    let sum = 0
+    let sq = 0
+    for (let i = 0; i < size; i++) {
+      const v = raw[f * size + i]
+      sum += v
+      sq += v * v
+      if (f > 0) movimiento += Math.abs(v - raw[(f - 1) * size + i])
+    }
+    const media = sum / size
+    detalle += Math.sqrt(Math.max(0, sq / size - media * media))
+  }
+  return movimiento / (size * (frames - 1)) + 0.15 * (detalle / frames)
+}
+
+/** De los cortes de un mismo video, se quedan solo los que tienen al menos 55 % de la acción del mejor. */
+function mejoresCortes(archivos) {
+  const puntos = archivos.map((file) => ({ file, p: accion(file) }))
+  const mejor = Math.max(...puntos.map((x) => x.p))
+  return puntos.filter((x) => x.p >= mejor * 0.55).map((x) => x.file)
+}
+
 /** Corta un video horizontal en 3 verticales de 720×1280 (hasta 30 s, sin sonido). */
 function cortar(origen, salidas) {
   const posiciones = ['0', '(iw-ow)/2', 'iw-ow']
@@ -127,6 +162,38 @@ async function main() {
       } catch {}
     }
     console.log(`Quitados ${fuera.length} fondos (${quitar.size} videos). Quedan ${quedan.length}.`)
+    return
+  }
+  // Modo revisión: vuelve a medir los cortes de Pixabay ya subidos y quita los lados vacíos.
+  if (process.env.REVISAR === '1') {
+    const grupos = new Map()
+    for (const item of lista) if (item.s === 'pixabay') grupos.set(item.g, [...(grupos.get(item.g) ?? []), item])
+    const fuera = []
+    for (const [g, items] of grupos) {
+      if (items.length < 2) continue
+      const archivos = []
+      for (const item of items) {
+        const destino = join(WORK, item.f)
+        try {
+          run('gh', ['release', 'download', RELEASE, '--repo', REPO, '--pattern', item.f, '--dir', WORK, '--clobber'])
+          archivos.push(destino)
+        } catch {}
+      }
+      if (archivos.length < 2) continue
+      const buenas = new Set(mejoresCortes(archivos).map((file) => file.split(/[\\/]/).pop()))
+      for (const item of items) if (!buenas.has(item.f)) fuera.push(item)
+      console.log(`${g}: se quedan ${buenas.size} de ${items.length}`)
+    }
+    const nombres = new Set(fuera.map((item) => item.f))
+    const quedan = lista.filter((item) => !nombres.has(item.f))
+    writeFileSync(listaPath, JSON.stringify(quedan))
+    run('gh', ['release', 'upload', RELEASE, '--repo', REPO, '--clobber', listaPath], { stdio: ['ignore', 'inherit', 'inherit'] })
+    for (const item of fuera) {
+      try {
+        run('gh', ['release', 'delete-asset', RELEASE, item.f, '--repo', REPO, '--yes'], { stdio: ['ignore', 'inherit', 'inherit'] })
+      } catch {}
+    }
+    console.log(`Revisión lista: quitados ${fuera.length} cortes sin acción. Quedan ${quedan.length}.`)
     return
   }
   if (lista.length >= MAXIMO) {
@@ -178,7 +245,8 @@ async function main() {
       }
       const salidas = [0, 1, 2].map((k) => join(WORK, `f${numero + k}.mp4`))
       cortar(origen, salidas)
-      for (const salida of salidas) {
+      const buenas = mejoresCortes(salidas)
+      for (const salida of buenas) {
         const d = Number(duracion(salida).toFixed(2))
         if (!existsSync(salida) || statSync(salida).size < 50_000 || d < 5) throw new Error('corte vacío')
         const f = salida.split(/[\\/]/).pop()
@@ -186,7 +254,7 @@ async function main() {
         archivos.push(salida)
       }
       numero += 3
-      console.log(`Listo px-${hit.id} (${tema}) → ${salidas.length} fondos`)
+      console.log(`Listo px-${hit.id} (${tema}) → ${buenas.length} de 3 cortes con acción`)
     } catch (error) {
       console.log(`Saltado px-${hit.id}: ${error.message}`)
     }

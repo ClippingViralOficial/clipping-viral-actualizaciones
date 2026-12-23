@@ -104,7 +104,8 @@ async function diagnostico() {
 
 async function main() {
   if (process.env.DIAGNOSTICO === '1') return diagnostico()
-  let lista = bajarLista()
+  const limpio = (t) => String(t || 'Sin título').replace(/\.(wav|mp3|flac|ogg|oga|aiff?|m4a)$/i, '').replace(/[_]+/g, ' ').trim().slice(0, 80) || 'Sin título'
+  let lista = bajarLista().map((x) => ({ ...x, t: limpio(x.t) }))
   const vistos = new Set(lista.map((x) => x.id))
   if (QUITAR.length) {
     for (const id of QUITAR) {
@@ -159,7 +160,7 @@ async function main() {
             agregadas++
             nuevos.push(destino)
             lista.push({
-              id, f: archivo, c: cat.id, t: String(r.title || 'Sin título').slice(0, 80), a: String(r.creator || '').slice(0, 60),
+              id, f: archivo, c: cat.id, t: limpio(r.title), a: String(r.creator || '').slice(0, 60),
               d: Math.round(dur * 10) / 10, l: String(r.license).toUpperCase(), s: r.foreign_landing_url || '', at: Date.now(),
             })
             console.log(`+ ${cat.id}: ${r.title} (${Math.round(dur)} s, ${r.license})`)

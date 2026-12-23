@@ -41,7 +41,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 async function openverse(q, efecto, page) {
   const url = new URL('https://api.openverse.org/v1/audio/')
-  url.search = new URLSearchParams({ q, license: 'cc0,pdm', category: efecto ? 'sound_effect' : 'music', page_size: '20', page: String(page), mature: 'false' }).toString()
+  // Ojo: el filtro «category» de Openverse deja la búsqueda en 0; se filtra por duración aquí.
+  url.search = new URLSearchParams({ q: efecto ? q : `${q} music`, license: 'cc0,pdm', page_size: '20', page: String(page), mature: 'false' }).toString()
   for (let intento = 0; intento < 4; intento++) {
     const res = await fetch(url, { signal: AbortSignal.timeout(30_000), headers: { 'user-agent': 'FullCircleClipping-Biblioteca/1.0 (+https://fullcircleclipping.com)' } })
     if (res.status === 429) {
@@ -117,7 +118,7 @@ async function main() {
     const temas = [...cat.q.slice(semana % cat.q.length), ...cat.q.slice(0, semana % cat.q.length)]
     for (const tema of temas) {
       if (agregadas >= NUEVAS || Date.now() > LIMITE) break
-      for (let page = 1; page <= 2 && agregadas < NUEVAS; page++) {
+      for (let page = 1; page <= 3 && agregadas < NUEVAS; page++) {
         let resultados = []
         try {
           resultados = await openverse(tema, cat.efecto, page)
@@ -131,7 +132,7 @@ async function main() {
           if (vistos.has(id)) continue
           if (!LICENCIAS.has(String(r.license).toLowerCase())) continue
           const segundos = (Number(r.duration) || 0) / 1000
-          if (cat.efecto ? !(segundos > 0.2 && segundos <= 12) : !(segundos >= 20 && segundos <= 300)) continue
+          if (cat.efecto ? !(segundos > 0.2 && segundos <= 12) : !(segundos >= 15 && segundos <= 300)) continue
           if (!r.url) continue
           const crudo = join(WORK, `${id}.orig`)
           const archivo = `${id}.mp3`

@@ -21,6 +21,10 @@ on:
         description: 'Ids a quitar, separados por comas (ej. ov-1234abcd). Vacío = no quita nada'
         required: false
         default: ''
+      diagnostico:
+        description: 'Solo diagnóstico (1 = no sube nada)'
+        required: false
+        default: '0'
 
 permissions:
   contents: write
@@ -47,4 +51,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           NUEVAS: ${{ github.event.inputs.nuevas || '10' }}
           QUITAR: ${{ github.event.inputs.quitar || '' }}
+          DIAGNOSTICO: ${{ github.event.inputs.diagnostico || '0' }}
         run: node scripts/actualizar-musica.mjs

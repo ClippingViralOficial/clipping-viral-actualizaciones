@@ -69,7 +69,30 @@ function bajarLista() {
   }
 }
 
+/** Diagnóstico: muestra qué responde Openverse y si se pueden bajar los archivos, sin subir nada. */
+async function diagnostico() {
+  for (const [q, efecto] of [['hip hop beat', false], ['cumbia', false], ['whoosh', true]]) {
+    const url = new URL('https://api.openverse.org/v1/audio/')
+    url.search = new URLSearchParams({ q, license: 'cc0,pdm', category: efecto ? 'sound_effect' : 'music', page_size: '20' }).toString()
+    const res = await fetch(url, { signal: AbortSignal.timeout(30_000), headers: { 'user-agent': 'FullCircleClipping-Biblioteca/1.0 (+https://fullcircleclipping.com)' } })
+    const texto = await res.text()
+    console.log(`[diag] «${q}» → HTTP ${res.status}, ${texto.length} bytes`)
+    if (!res.ok) { console.log(texto.slice(0, 400)); continue }
+    const lista = JSON.parse(texto).results ?? []
+    console.log(`[diag] resultados: ${lista.length}, total: ${JSON.parse(texto).result_count}`)
+    for (const r of lista.slice(0, 4)) {
+      let estado = 'sin url'
+      if (r.url) {
+        try { const d = await fetch(r.url, { redirect: 'follow', signal: AbortSignal.timeout(30_000) }); estado = `HTTP ${d.status} ${d.headers.get('content-type')} ${(await d.arrayBuffer()).byteLength} bytes` } catch (e) { estado = 'error ' + e.message }
+      }
+      console.log(`[diag]  - ${r.title} | lic ${r.license} | dur ${r.duration} | fuente ${r.source} | ${r.url ? new URL(r.url).host : ''} | ${estado}`)
+    }
+    await sleep(2000)
+  }
+}
+
 async function main() {
+  if (process.env.DIAGNOSTICO === '1') return diagnostico()
   let lista = bajarLista()
   const vistos = new Set(lista.map((x) => x.id))
   if (QUITAR.length) {

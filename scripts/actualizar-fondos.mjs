@@ -38,6 +38,23 @@ const BUSQUEDAS = [
 /** Los temas principales (conciertos y baile): van primero cada semana. */
 const PRINCIPALES = 24
 
+/**
+ * Pixabay a veces devuelve videos que no tienen nada que ver (un flamenco al buscar «baile»). Por eso un
+ * video solo entra si sus etiquetas contienen TODAS las palabras importantes del tema (por su raíz:
+ * «danc» vale para dance, dancing y dancer) y ninguna de la lista de temas que no van.
+ */
+const GENERICAS = new Set(['woman', 'women', 'girl', 'couple', 'night', 'up', 'live', 'dark', 'road', 'window', 'beam', 'silhouette', 'latin', 'mexican', 'folk', 'reggaeton', 'party', 'club'])
+const PROHIBIDAS = ['flamingo', 'bird', 'animal', 'nature', 'galaxy', 'planet', 'moon', 'space', 'forest', 'beach', 'flower', 'plant', 'insect', 'fish', 'tree', 'office', 'business', 'computer', 'food']
+const raiz = (palabra) => palabra.toLowerCase().replace(/[^a-z]/g, '').slice(0, 4)
+function encaja(tema, etiquetas) {
+  const tags = String(etiquetas || '').toLowerCase()
+  const raices = tags.split(/[,\s]+/).filter(Boolean).map(raiz)
+  if (PROHIBIDAS.some((mala) => raices.includes(raiz(mala)) && tags.includes(mala))) return false
+  const importantes = tema.split(/\s+/).filter((w) => !GENERICAS.has(w.toLowerCase())).map(raiz).filter((r) => r.length >= 2)
+  if (!importantes.length) return true
+  return importantes.every((r) => raices.some((t) => t.startsWith(r) || r.startsWith(t) && t.length >= 3))
+}
+
 if (!KEY) {
   console.error('Falta el secreto PIXABAY_KEY en el repositorio. Guárdalo con el script «52 Guardar clave Pixabay».')
   process.exit(1)
@@ -97,6 +114,21 @@ async function main() {
   run('gh', ['release', 'download', RELEASE, '--repo', REPO, '--pattern', 'fondos.json', '--dir', WORK, '--clobber'])
   const lista = JSON.parse(readFileSync(listaPath, 'utf8'))
   if (!Array.isArray(lista)) throw new Error('fondos.json no es una lista')
+  // Modo limpieza: quita de la biblioteca los videos indicados (por su código, ej. px-15922) y sus archivos.
+  const quitar = new Set((process.env.QUITAR || '').split(',').map((g) => g.trim()).filter(Boolean))
+  if (quitar.size) {
+    const fuera = lista.filter((item) => quitar.has(String(item.g)))
+    const quedan = lista.filter((item) => !quitar.has(String(item.g)))
+    writeFileSync(listaPath, JSON.stringify(quedan))
+    run('gh', ['release', 'upload', RELEASE, '--repo', REPO, '--clobber', listaPath], { stdio: ['ignore', 'inherit', 'inherit'] })
+    for (const item of fuera) {
+      try {
+        run('gh', ['release', 'delete-asset', RELEASE, item.f, '--repo', REPO, '--yes'], { stdio: ['ignore', 'inherit', 'inherit'] })
+      } catch {}
+    }
+    console.log(`Quitados ${fuera.length} fondos (${quitar.size} videos). Quedan ${quedan.length}.`)
+    return
+  }
   if (lista.length >= MAXIMO) {
     console.log(`La biblioteca ya tiene ${lista.length} fondos (tope ${MAXIMO}). No se agrega nada.`)
     return
@@ -119,7 +151,7 @@ async function main() {
       const hits = await pixabay(tema, page)
       const buenos = hits.filter((hit) => {
         const v = hit.videos?.large?.url ? hit.videos.large : hit.videos?.medium
-        return v?.url && v.width > v.height && v.height >= 720 && hit.duration >= 8 && hit.duration <= 60 && !usados.has(`px-${hit.id}`)
+        return v?.url && v.width > v.height && v.height >= 720 && hit.duration >= 8 && hit.duration <= 60 && !usados.has(`px-${hit.id}`) && encaja(tema, hit.tags)
       })
       // Máximo 2 por tema en cada vuelta, para que la biblioteca no se llene de lo mismo.
       for (const hit of buenos.slice(0, 2)) {
@@ -140,7 +172,7 @@ async function main() {
     try {
       await bajar(v.url, origen)
       const luz = brillo(origen)
-      if (luz < 14 || luz > 200) {
+      if (luz < 24 || luz > 200) {
         console.log(`Descartado px-${hit.id} (${tema}): brillo ${luz.toFixed(0)}`)
         continue
       }

@@ -25,11 +25,18 @@ const WORK = join(process.cwd(), 'trabajo-fondos')
 
 /** Temas que van con Clipping Music (noche, conciertos, luces). Cada semana se empieza por otro. */
 const BUSQUEDAS = [
+  // Conciertos y luces de noche.
   'concert crowd', 'concert lights', 'festival crowd night', 'phone flashlights concert', 'stage lights',
-  'rave party', 'dj crowd', 'night city lights', 'fireworks night', 'crowd hands up',
-  'neon lights night', 'live music stage', 'nightclub dancing', 'city night traffic', 'lanterns night',
-  'candles dark', 'rain window night', 'car lights night road', 'smoke light beam', 'stadium crowd',
+  'rave party', 'dj crowd', 'crowd hands up', 'neon lights night', 'live music stage', 'stadium crowd', 'nightclub dancing',
+  // Baile: reggaetón, música mexicana y latina.
+  'woman dancing reggaeton', 'women dancing party', 'latin dance woman', 'girl dancing club', 'woman dancing night',
+  'mexican dance', 'mexican folk dance', 'mariachi', 'cumbia dance', 'salsa dancing', 'couple dancing latin', 'dancer silhouette',
+  // Otros de noche.
+  'night city lights', 'fireworks night', 'city night traffic', 'lanterns night', 'candles dark', 'rain window night',
+  'car lights night road', 'smoke light beam',
 ]
+/** Los temas principales (conciertos y baile): van primero cada semana. */
+const PRINCIPALES = 24
 
 if (!KEY) {
   console.error('Falta el secreto PIXABAY_KEY en el repositorio. Guárdalo con el script «52 Guardar clave Pixabay».')
@@ -102,7 +109,9 @@ async function main() {
   const semana = Math.floor(Date.now() / (7 * 86_400_000))
   // Primero los de conciertos y luces (el estilo de Clipping Music), después el resto, cada semana en otro orden.
   const girar = (lista) => lista.map((_, i) => lista[(i + semana * 3) % lista.length])
-  const temas = [...girar(BUSQUEDAS.slice(0, 12)), ...girar(BUSQUEDAS.slice(12))]
+  const elegidosTemas = (process.env.TEMAS || '').split(',').map((t) => t.trim()).filter(Boolean)
+  // Si se pidieron temas (por ejemplo, solo baile), se usan esos; si no, primero los principales.
+  const temas = elegidosTemas.length ? elegidosTemas : [...girar(BUSQUEDAS.slice(0, PRINCIPALES)), ...girar(BUSQUEDAS.slice(PRINCIPALES))]
   const elegidos = []
   for (const tema of temas) {
     if (elegidos.length >= faltan) break

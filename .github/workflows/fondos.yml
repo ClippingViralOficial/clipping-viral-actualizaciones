@@ -12,6 +12,10 @@ on:
         description: 'Videos nuevos a agregar (cada uno da 3 fondos)'
         required: false
         default: '8'
+      temas:
+        description: 'Temas a buscar, separados por comas (vacío = los de siempre)'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -38,4 +42,5 @@ jobs:
           PIXABAY_KEY: ${{ secrets.PIXABAY_KEY }}
           GH_TOKEN: ${{ github.token }}
           NUEVOS: ${{ github.event.inputs.nuevos || '8' }}
+          TEMAS: ${{ github.event.inputs.temas || '' }}
         run: node scripts/actualizar-fondos.mjs

@@ -37,6 +37,7 @@ const CATEGORIAS = [
 const run = (cmd, args, opts = {}) => String(execFileSync(cmd, args, { stdio: ['ignore', 'pipe', 'inherit'], ...opts }) ?? '')
 // Tope total de búsqueda: pasado este tiempo se publica lo que se juntó (el trabajo tiene 40 min).
 const LIMITE = Date.now() + 22 * 60_000
+let limiteOpenverse = false
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 async function openverse(q, efecto, page) {
@@ -46,8 +47,10 @@ async function openverse(q, efecto, page) {
   for (let intento = 0; intento < 4; intento++) {
     const res = await fetch(url, { signal: AbortSignal.timeout(30_000), headers: { 'user-agent': 'FullCircleClipping-Biblioteca/1.0 (+https://fullcircleclipping.com)' } })
     if (res.status === 429) {
-      await sleep(30_000)
-      continue
+      // Límite de Openverse sin cuenta: se para la búsqueda y se publica lo juntado (mañana sigue).
+      limiteOpenverse = true
+      console.log(`Openverse pidió esperar (límite diario) al buscar «${q}»: se publica lo que hay.`)
+      return []
     }
     if (!res.ok) throw new Error(`Openverse respondió ${res.status} al buscar «${q}»`)
     return (await res.json()).results ?? []
@@ -113,12 +116,16 @@ async function main() {
   }
   const nuevos = []
   const semana = Math.floor(Date.now() / (7 * 86_400_000))
-  for (const cat of CATEGORIAS) {
+  // Cada día empieza por otra categoría, para que todas se llenen aunque haya límite.
+  const dia = Math.floor(Date.now() / 86_400_000)
+  const orden = CATEGORIAS.map((_, i) => CATEGORIAS[(i + dia) % CATEGORIAS.length])
+  for (const cat of orden) {
+    if (limiteOpenverse || Date.now() > LIMITE) break
     let agregadas = 0
     const temas = [...cat.q.slice(semana % cat.q.length), ...cat.q.slice(0, semana % cat.q.length)]
     for (const tema of temas) {
-      if (agregadas >= NUEVAS || Date.now() > LIMITE) break
-      for (let page = 1; page <= 3 && agregadas < NUEVAS; page++) {
+      if (agregadas >= NUEVAS || Date.now() > LIMITE || limiteOpenverse) break
+      for (let page = 1; page <= 2 && agregadas < NUEVAS && !limiteOpenverse; page++) {
         let resultados = []
         try {
           resultados = await openverse(tema, cat.efecto, page)

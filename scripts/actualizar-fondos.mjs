@@ -19,8 +19,11 @@ const REPO = process.env.GITHUB_REPOSITORY || 'ClippingViralOficial/clipping-vir
 const RELEASE = 'fondos-v1'
 const KEY = process.env.PIXABAY_KEY || ''
 const NUEVOS = Math.max(1, Math.min(20, Number(process.env.NUEVOS) || 8))
-/** Tope de la biblioteca: con esto el programa nunca baja demasiado la primera vez. */
-const MAXIMO = 900
+/**
+ * Tope de la biblioteca. Al pasarlo se borran los fondos más viejos: así la biblioteca siempre se
+ * renueva (lo nuevo entra y lo viejo sale) y nunca crece sin control.
+ */
+const MAXIMO = 600
 const WORK = join(process.cwd(), 'trabajo-fondos')
 
 /** Temas que van con Clipping Music (noche, conciertos, luces). Cada semana se empieza por otro. */
@@ -196,13 +199,9 @@ async function main() {
     console.log(`Revisión lista: quitados ${fuera.length} cortes sin acción. Quedan ${quedan.length}.`)
     return
   }
-  if (lista.length >= MAXIMO) {
-    console.log(`La biblioteca ya tiene ${lista.length} fondos (tope ${MAXIMO}). No se agrega nada.`)
-    return
-  }
   const usados = new Set(lista.map((item) => String(item.g)))
   let numero = Math.max(0, ...lista.map((item) => Number(String(item.f).match(/\d+/)?.[0] ?? 0))) + 1
-  const faltan = Math.min(NUEVOS, Math.floor((MAXIMO - lista.length) / 3))
+  const faltan = NUEVOS
 
   // Se empieza por un tema distinto cada semana y se van tomando videos variados de cada uno.
   const semana = Math.floor(Date.now() / (7 * 86_400_000))
@@ -267,9 +266,22 @@ async function main() {
   for (let i = 0; i < archivos.length; i += 10) {
     run('gh', ['release', 'upload', RELEASE, '--repo', REPO, '--clobber', ...archivos.slice(i, i + 10)], { stdio: ['ignore', 'inherit', 'inherit'] })
   }
-  writeFileSync(listaPath, JSON.stringify([...lista, ...nuevos]))
+  // Renovación: si se pasa del tope, salen los videos más viejos (los primeros de la lista), completos.
+  let todos = [...lista, ...nuevos]
+  const viejos = []
+  while (todos.length > MAXIMO) {
+    const g = todos[0].g
+    viejos.push(...todos.filter((item) => item.g === g))
+    todos = todos.filter((item) => item.g !== g)
+  }
+  writeFileSync(listaPath, JSON.stringify(todos))
   run('gh', ['release', 'upload', RELEASE, '--repo', REPO, '--clobber', listaPath], { stdio: ['ignore', 'inherit', 'inherit'] })
-  console.log(`Biblioteca actualizada: ${lista.length} → ${lista.length + nuevos.length} fondos.`)
+  for (const item of viejos) {
+    try {
+      run('gh', ['release', 'delete-asset', RELEASE, item.f, '--repo', REPO, '--yes'], { stdio: ['ignore', 'inherit', 'inherit'] })
+    } catch {}
+  }
+  console.log(`Biblioteca actualizada: ${lista.length} → ${todos.length} fondos (${nuevos.length} nuevos, ${viejos.length} viejos fuera).`)
 }
 
 main().catch((error) => {

@@ -1,0 +1,41 @@
+# Biblioteca automática de fondos de Clipping Music.
+# Cada lunes busca videos nuevos en Pixabay, los corta en 3 verticales y los sube al release "fondos-v1".
+# También se puede correr a mano desde la pestaña Actions (o con el script «51 Agregar fondos ahora»).
+name: Fondos de Clipping Music
+
+on:
+  schedule:
+    - cron: '17 15 * * 1'
+  workflow_dispatch:
+    inputs:
+      nuevos:
+        description: 'Videos nuevos a agregar (cada uno da 3 fondos)'
+        required: false
+        default: '8'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fondos
+  cancel-in-progress: false
+
+jobs:
+  fondos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Instalar ffmpeg
+        run: |
+          if ! command -v ffmpeg >/dev/null; then sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg; fi
+          ffmpeg -version | head -1
+      - name: Buscar y subir fondos nuevos
+        env:
+          PIXABAY_KEY: ${{ secrets.PIXABAY_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          NUEVOS: ${{ github.event.inputs.nuevos || '8' }}
+        run: node scripts/actualizar-fondos.mjs

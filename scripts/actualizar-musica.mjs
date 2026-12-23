@@ -35,13 +35,15 @@ const CATEGORIAS = [
 ]
 
 const run = (cmd, args, opts = {}) => String(execFileSync(cmd, args, { stdio: ['ignore', 'pipe', 'inherit'], ...opts }) ?? '')
+// Tope total de búsqueda: pasado este tiempo se publica lo que se juntó (el trabajo tiene 40 min).
+const LIMITE = Date.now() + 22 * 60_000
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 async function openverse(q, efecto, page) {
   const url = new URL('https://api.openverse.org/v1/audio/')
   url.search = new URLSearchParams({ q, license: 'cc0,pdm', category: efecto ? 'sound_effect' : 'music', page_size: '20', page: String(page), mature: 'false' }).toString()
   for (let intento = 0; intento < 4; intento++) {
-    const res = await fetch(url, { headers: { 'user-agent': 'FullCircleClipping-Biblioteca/1.0 (+https://fullcircleclipping.com)' } })
+    const res = await fetch(url, { signal: AbortSignal.timeout(30_000), headers: { 'user-agent': 'FullCircleClipping-Biblioteca/1.0 (+https://fullcircleclipping.com)' } })
     if (res.status === 429) {
       await sleep(30_000)
       continue
@@ -84,7 +86,7 @@ async function main() {
     let agregadas = 0
     const temas = [...cat.q.slice(semana % cat.q.length), ...cat.q.slice(0, semana % cat.q.length)]
     for (const tema of temas) {
-      if (agregadas >= NUEVAS) break
+      if (agregadas >= NUEVAS || Date.now() > LIMITE) break
       for (let page = 1; page <= 2 && agregadas < NUEVAS; page++) {
         let resultados = []
         try {
@@ -105,13 +107,14 @@ async function main() {
           const archivo = `${id}.mp3`
           const destino = join(WORK, archivo)
           try {
-            const res = await fetch(r.url, { redirect: 'follow', headers: { 'user-agent': 'FullCircleClipping-Biblioteca/1.0' } })
+            if (Date.now() > LIMITE) break
+            const res = await fetch(r.url, { redirect: 'follow', signal: AbortSignal.timeout(60_000), headers: { 'user-agent': 'FullCircleClipping-Biblioteca/1.0' } })
             if (!res.ok) continue
             const datos = Buffer.from(await res.arrayBuffer())
             if (datos.length < 2000) continue
             writeFileSync(crudo, datos)
             // MP3 128 kb/s, volumen parejo; la música se corta a 3 min y los efectos a 10 s.
-            run('ffmpeg', ['-v', 'error', '-y', '-i', crudo, '-vn', '-t', cat.efecto ? '10' : '180', '-af', 'loudnorm=I=-14:TP=-1.5:LRA=11', '-ar', '44100', '-ac', '2', '-b:a', '128k', destino])
+            run('ffmpeg', ['-v', 'error', '-y', '-i', crudo, '-vn', '-t', cat.efecto ? '10' : '180', '-af', 'loudnorm=I=-14:TP=-1.5:LRA=11', '-ar', '44100', '-ac', '2', '-b:a', '128k', destino], { timeout: 90_000 })
             if (!existsSync(destino) || statSync(destino).size < 2000) continue
             const dur = Number(run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', destino]).trim()) || segundos
             vistos.add(id)

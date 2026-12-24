@@ -14,7 +14,7 @@ import { join } from 'node:path'
 
 const REPO = process.env.GITHUB_REPOSITORY || 'ClippingViralOficial/clipping-viral-actualizaciones'
 const RELEASE = 'musica-v1'
-let NUEVAS = Math.max(1, Math.min(30, Number(process.env.NUEVAS) || 30))
+const NUEVAS = Math.max(1, Math.min(30, Number(process.env.NUEVAS) || 10))
 const QUITAR = String(process.env.QUITAR || '').split(',').map((s) => s.trim()).filter(Boolean)
 const WORK = join(process.cwd(), 'trabajo-musica')
 /** Tope por categoría: al pasarlo salen las más viejas. */
@@ -139,17 +139,10 @@ async function main() {
     }
     lista = lista.filter((x) => !QUITAR.includes(x.id))
   }
-  // Mientras se llena (corre cada 6 h) busca hasta 30 por categoría. Ya llena, solo actúa los lunes
-  // (hora de México) y cambia 10 viejas por 10 nuevas en cada categoría. A mano (Actions) corre siempre.
-  const llena = CATEGORIAS.every((cat) => lista.filter((x) => x.c === cat.id).length >= TOPE)
-  const lunes = new Date(Date.now() - 6 * 3_600_000).getUTCDay() === 1
-  if (llena && process.env.GITHUB_EVENT_NAME === 'schedule') {
-    if (!lunes) return console.log('Biblioteca llena: solo se renueva los lunes. Nada que hacer hoy.')
-    if (Number(new Date(Date.now() - 6 * 3_600_000).getUTCHours()) >= 6) return console.log('Biblioteca llena: la renovación del lunes ya se hizo en la primera pasada.')
-    NUEVAS = 10
-  }
-  console.log(llena ? `Biblioteca llena: se cambian ${NUEVAS} viejas por nuevas por categoría.` : `Llenando la biblioteca: hasta ${NUEVAS} nuevas por categoría.`)
+  // Un solo lote por vez (los lunes): hasta NUEVAS canciones nuevas por categoría.
+  console.log(`Lote de la semana: hasta ${NUEVAS} nuevas por categoría.`)
   const nuevos = []
+  const nuevosIds = []
   const semana = Math.floor(Date.now() / (7 * 86_400_000))
   // Cada día empieza por otra categoría, para que todas se llenen aunque haya límite.
   const dia = Math.floor(Date.now() / 86_400_000)
@@ -193,6 +186,7 @@ async function main() {
             vistos.add(id)
             agregadas++
             nuevos.push(destino)
+            nuevosIds.push(id)
             lista.push({
               id, f: archivo, c: cat.id, t: limpio(r.title), a: String(r.creator || '').slice(0, 60),
               d: Math.round(dur * 10) / 10, l: String(r.license).toUpperCase(), s: r.foreign_landing_url || '', at: Date.now(),
@@ -207,12 +201,22 @@ async function main() {
     }
     console.log(`${cat.nombre}: ${agregadas} nuevas`)
   }
-  // Tope por categoría: salen las más viejas.
+  // Tope por categoría: salen las MENOS USADAS (y, a igual uso, las más viejas). Las de este lote nunca salen.
+  // El archivo se queda en el release: quien ya la usó la sigue teniendo en «Mis canciones».
+  let usos = {}
+  try {
+    const res = await fetch('https://fullcircleclipping.com/api/musica/usos', { signal: AbortSignal.timeout(20_000) })
+    if (res.ok) usos = await res.json()
+  } catch {}
+  const recien = new Set(nuevosIds)
   for (const cat of CATEGORIAS) {
-    const deCat = lista.filter((x) => x.c === cat.id).sort((a, b) => b.at - a.at)
-    for (const viejo of deCat.slice(TOPE)) {
-      try { run('gh', ['release', 'delete-asset', RELEASE, viejo.f, '--repo', REPO, '--yes']) } catch {}
-      lista = lista.filter((x) => x.id !== viejo.id)
+    const deCat = lista.filter((x) => x.c === cat.id)
+    const sobran = deCat.length - TOPE
+    if (sobran <= 0) continue
+    const candidatas = deCat.filter((x) => !recien.has(x.id)).sort((a, b) => (usos[a.id] ?? 0) - (usos[b.id] ?? 0) || a.at - b.at)
+    for (const vieja of candidatas.slice(0, sobran)) {
+      console.log(`- sale de la lista (${usos[vieja.id] ?? 0} usos): ${vieja.t}`)
+      lista = lista.filter((x) => x.id !== vieja.id)
     }
   }
   for (let i = 0; i < nuevos.length; i += 20) {

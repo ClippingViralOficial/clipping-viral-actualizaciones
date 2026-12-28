@@ -1,0 +1,50 @@
+# Música real de la Plaza Pública (mariachi y músico callejero), con licencia libre.
+# Corre a mano (pestaña Actions o el .cmd del PC), al cambiar este archivo, y el día 1 de cada mes para sumar canciones.
+name: Música de la Plaza
+
+on:
+  schedule:
+    - cron: '41 13 1 * *'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/plaza.yml'
+      - 'scripts/actualizar-plaza.mjs'
+  workflow_dispatch:
+    inputs:
+      por_grupo:
+        description: 'Canciones por grupo (mariachi y músico)'
+        required: false
+        default: '12'
+      quitar:
+        description: 'Archivos a quitar, separados por comas (ej. pz-1234abcd.mp3)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: plaza-musica
+  cancel-in-progress: false
+
+jobs:
+  plaza:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Instalar ffmpeg
+        run: |
+          if ! command -v ffmpeg >/dev/null; then sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg; fi
+      - name: Buscar y subir canciones
+        env:
+          GH_TOKEN: ${{ github.token }}
+          POR_GRUPO: ${{ github.event.inputs.por_grupo || '12' }}
+          QUITAR: ${{ github.event.inputs.quitar || '' }}
+          OPENVERSE_CLIENT_ID: ${{ secrets.OPENVERSE_CLIENT_ID }}
+          OPENVERSE_CLIENT_SECRET: ${{ secrets.OPENVERSE_CLIENT_SECRET }}
+        run: node scripts/actualizar-plaza.mjs
